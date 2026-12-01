@@ -327,15 +327,20 @@ export class ChartManager {
 
   /**
    * True when the stored basemap's own tile coverage spans the whole
-   * viewport. Decides the OSM-under-basemap zoom cap: where the basemap
-   * covers everything, streaming OSM past planning zooms is wasted network
-   * (and failed-fetch churn offline); anywhere it doesn't — abroad, inland
-   * past the coastal band — OSM is the only surroundings at every zoom.
+   * viewport at the current zoom. Decides the OSM-under-basemap zoom cap:
+   * where the basemap covers everything, streaming OSM past planning zooms
+   * is wasted network (and failed-fetch churn offline); anywhere it doesn't
+   * — abroad, inland past the coastal band, or zoomed in past the band's
+   * last zoom outside the harbor pockets — OSM is the only surroundings.
    */
   private viewCoveredByBasemap(): boolean {
-    return isViewportCovered(
-      getBasemapCoverage(),
-      this.map ? this.viewportBounds() : null,
+    return (
+      this.map !== undefined &&
+      isViewportCovered(
+        getBasemapCoverage(),
+        this.viewportBounds(),
+        this.map.getZoom(),
+      )
     );
   }
 

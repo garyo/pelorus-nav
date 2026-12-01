@@ -59,26 +59,88 @@ export function basemapRegionsFromFilenames(filenames: string[]): Set<string> {
 }
 
 /**
- * What the stored basemap actually covers (a coastal band + harbor pockets,
- * NOT its region's bbox), as the archive's own tile-cell set at one zoom.
- * Read from the PMTiles directory — no geographic assumptions — so it stays
- * correct for any future region, producer, or non-US basemap.
+ * The archive's footprint from one zoom up to the next level's: its tile
+ * cells at `zoom`.
  */
-export interface BasemapCoverage {
+export interface CoverageLevel {
   zoom: number;
   cells: Set<string>;
   /** [w, s, e, n] hull of the cells — the O(1) quick-reject gate. */
   bbox: [number, number, number, number];
 }
 
-/** Coverage cells are kept at this zoom (~2 nm cells; band is ~10 nm). */
+/**
+ * What the stored basemap actually covers (a coastal band + harbor pockets,
+ * NOT its region's bbox), read from the PMTiles directory — no geographic
+ * assumptions — so it stays correct for any future region, producer, or
+ * non-US basemap. One level per zoom where the footprint shrinks (the band
+ * ends at z13, leaving only the harbor pockets at z14-15), ascending by zoom.
+ */
+export type BasemapCoverage = CoverageLevel[];
+
+/** Coverage cells start at this zoom (~2 nm cells; band is ~10 nm). */
 const COVERAGE_ZOOM = 10;
+
+/** Deepest zoom the basemap source requests; MapLibre overzooms past it. */
+const BASEMAP_MAXZOOM = 15;
 
 let coverage: BasemapCoverage | null = null;
 let coverageToken = 0;
 
 export function getBasemapCoverage(): BasemapCoverage | null {
   return coverage;
+}
+
+function coverageLevel(zoom: number, cells: Set<string>): CoverageLevel {
+  let x0 = Number.POSITIVE_INFINITY;
+  let y0 = Number.POSITIVE_INFINITY;
+  let x1 = Number.NEGATIVE_INFINITY;
+  let y1 = Number.NEGATIVE_INFINITY;
+  for (const cell of cells) {
+    const [x, y] = cell.split(",").map(Number);
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+  }
+  if (cells.size === 0) return { zoom, cells, bbox: [0, 0, 0, 0] };
+  const n = 2 ** zoom;
+  const lon = (x: number) => (x / n) * 360 - 180;
+  const lat = (y: number) =>
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+  return { zoom, cells, bbox: [lon(x0), lat(y1 + 1), lon(x1 + 1), lat(y0)] };
+}
+
+/**
+ * Coverage levels from an archive's per-zoom cell sets (see
+ * enumerateCellsByZoom), or null when it has no tiles at planning zooms.
+ * A zoom starts a new level when some cell of the zoom below has no
+ * children in it; a zoom the archive lacks below BASEMAP_MAXZOOM is empty,
+ * since MapLibre requests it and gets nothing.
+ */
+export function coverageLevels(
+  byZoom: Map<number, Set<string>>,
+): BasemapCoverage | null {
+  // Deepest zoom at or below COVERAGE_ZOOM present in the archive
+  let zoom = -1;
+  for (const z of byZoom.keys()) {
+    if (z <= COVERAGE_ZOOM && z > zoom) zoom = z;
+  }
+  const first = byZoom.get(zoom);
+  if (!first || first.size === 0) return null;
+  const levels = [coverageLevel(zoom, first)];
+  let below = first;
+  for (let z = zoom + 1; z <= BASEMAP_MAXZOOM; z++) {
+    const cells = byZoom.get(z) ?? new Set<string>();
+    const parents = new Set<string>();
+    for (const cell of cells) {
+      const [x, y] = cell.split(",").map(Number);
+      parents.add(`${x >> 1},${y >> 1}`);
+    }
+    if (parents.size < below.size) levels.push(coverageLevel(z, cells));
+    below = cells;
+  }
+  return levels;
 }
 
 /**
@@ -96,60 +158,41 @@ export async function loadBasemapCoverage(regionId: string): Promise<void> {
     const archive = new PMTiles(new OPFSSource(file, file.name));
     const byZoom = await enumerateCellsByZoom(archive);
     if (token !== coverageToken || !byZoom) return; // superseded / too big
-    // Deepest zoom at or below COVERAGE_ZOOM present in the archive
-    let zoom = -1;
-    for (const z of byZoom.keys()) {
-      if (z <= COVERAGE_ZOOM && z > zoom) zoom = z;
-    }
-    const cells = zoom >= 0 ? (byZoom.get(zoom) as Set<string>) : null;
-    if (!cells || cells.size === 0) return;
-    let x0 = Number.POSITIVE_INFINITY;
-    let y0 = Number.POSITIVE_INFINITY;
-    let x1 = Number.NEGATIVE_INFINITY;
-    let y1 = Number.NEGATIVE_INFINITY;
-    for (const cell of cells) {
-      const [x, y] = cell.split(",").map(Number);
-      if (x < x0) x0 = x;
-      if (y < y0) y0 = y;
-      if (x > x1) x1 = x;
-      if (y > y1) y1 = y;
-    }
-    const n = 2 ** zoom;
-    const lon = (x: number) => (x / n) * 360 - 180;
-    const lat = (y: number) =>
-      (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
-    coverage = {
-      zoom,
-      cells,
-      bbox: [lon(x0), lat(y1 + 1), lon(x1 + 1), lat(y0)],
-    };
+    coverage = coverageLevels(byZoom);
   } catch {
     // unreadable archive — leave coverage null (uncapped OSM, correct display)
   }
 }
 
 /**
- * True when the basemap has tiles for the ENTIRE viewport — the only case
- * where streaming OSM underneath adds nothing. Ordered cheapest-first:
- * two O(1) rejects (bbox hull, candidate count) before any set lookups;
- * the loop then runs only for small in-band viewports (≲ a few dozen cells).
+ * True when the basemap has tiles for the ENTIRE viewport at the map's zoom
+ * — the only case where streaming OSM underneath adds nothing. Ordered
+ * cheapest-first: two O(1) rejects (bbox hull, candidate count) before any
+ * set lookups; the loop then runs only for small covered viewports (≲ a few
+ * dozen cells).
  */
 export function isViewportCovered(
   cov: BasemapCoverage | null,
   viewport: [number, number, number, number] | null,
+  mapZoom: number,
 ): boolean {
   if (!cov || !viewport) return false;
+  // The level MapLibre's requested tiles fall in (the first one at
+  // planning zooms below it)
+  const tileZoom = Math.min(Math.floor(mapZoom), BASEMAP_MAXZOOM);
+  let level = cov[0];
+  for (const l of cov) if (l.zoom <= tileZoom) level = l;
   const [w, s, e, n] = viewport;
   // Quick reject: viewport not fully inside the coverage hull
-  if (w < cov.bbox[0] || s < cov.bbox[1] || e > cov.bbox[2] || n > cov.bbox[3])
-    return false;
-  const [x0, y0] = lonLatToCell(w, n, cov.zoom); // NW corner
-  const [x1, y1] = lonLatToCell(e, s, cov.zoom); // SE corner
+  const [bw, bs, be, bn] = level.bbox;
+  if (w < bw || s < bs || e > be || n > bn) return false;
+  const [x0, y0] = lonLatToCell(w, n, level.zoom); // NW corner
+  const [x1, y1] = lonLatToCell(e, s, level.zoom); // SE corner
   // Quick reject: more candidate cells than the whole coverage set
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) > cov.cells.size) return false;
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > level.cells.size) return false;
   for (let x = x0; x <= x1; x++) {
     for (let y = y0; y <= y1; y++) {
-      if (!cov.cells.has(`${x},${y}`)) return false;
+      if (!level.cells.has(`${x},${y}`)) return false;
     }
   }
   return true;
@@ -167,7 +210,7 @@ export function getBasemapSources(
       type: "vector",
       tiles,
       minzoom: 0,
-      maxzoom: 15,
+      maxzoom: BASEMAP_MAXZOOM,
       attribution,
     },
     [BASEMAP_LABEL_SOURCE_ID]: {

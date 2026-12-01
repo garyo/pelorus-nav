@@ -5,6 +5,8 @@ import {
   basemapFilename,
   basemapRegionsFromFilenames,
   basemapSpriteName,
+  type CoverageLevel,
+  coverageLevels,
   getBasemapLayers,
   getBasemapSources,
   hasStoredBasemap,
@@ -199,7 +201,7 @@ describe("getBasemapLayers", () => {
 });
 
 describe("isViewportCovered", () => {
-  // A 3x3 block of z10 cells around Boston-ish (x 316-318, y 378-380).
+  // A 3x3 block of z10 cells (x 316-318, y 378-380).
   // z10 cell x=316 spans lon [-68.906, -68.555]; y=378 spans lat ~[44.6, 44.8].
   const cells = new Set<string>();
   for (let x = 316; x <= 318; x++) {
@@ -209,16 +211,12 @@ describe("isViewportCovered", () => {
   const lon = (x: number) => (x / n) * 360 - 180;
   const lat = (y: number) =>
     (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
-  const cov = {
+  const band: CoverageLevel = {
     zoom: 10,
     cells,
-    bbox: [lon(316), lat(381), lon(319), lat(378)] as [
-      number,
-      number,
-      number,
-      number,
-    ],
+    bbox: [lon(316), lat(381), lon(319), lat(378)],
   };
+  const cov = [band];
   // A small viewport strictly inside the center cell (317, 379)
   const inside: [number, number, number, number] = [
     lon(317) + 0.01,
@@ -228,25 +226,26 @@ describe("isViewportCovered", () => {
   ];
 
   it("true when the viewport lies entirely within covered cells", () => {
-    expect(isViewportCovered(cov, inside)).toBe(true);
+    expect(isViewportCovered(cov, inside, 12)).toBe(true);
   });
 
   it("false for null coverage or viewport (unknown = uncovered)", () => {
-    expect(isViewportCovered(null, inside)).toBe(false);
-    expect(isViewportCovered(cov, null)).toBe(false);
+    expect(isViewportCovered(null, inside, 12)).toBe(false);
+    expect(isViewportCovered(cov, null, 12)).toBe(false);
   });
 
   it("quick-rejects a viewport outside the coverage hull", () => {
     expect(
-      isViewportCovered(cov, [14.7, 44.1, 15.0, 44.3]), // Croatia
+      isViewportCovered(cov, [14.7, 44.1, 15.0, 44.3], 12), // Croatia
     ).toBe(false);
   });
 
   it("quick-rejects a viewport larger than the whole coverage", () => {
     expect(
       isViewportCovered(
-        { ...cov, bbox: [-180, -85, 180, 85] }, // defeat the hull reject
+        [{ ...band, bbox: [-180, -85, 180, 85] }], // defeat the hull reject
         [-170, -80, 170, 80],
+        2,
       ),
     ).toBe(false);
   });
@@ -254,12 +253,107 @@ describe("isViewportCovered", () => {
   it("false when the viewport touches an uncovered cell", () => {
     // Straddle the east edge of the block into cell x=319
     expect(
-      isViewportCovered(cov, [
-        lon(318) + 0.01,
-        lat(380),
-        lon(319) + 0.1,
-        lat(379),
-      ]),
+      isViewportCovered(
+        cov,
+        [lon(318) + 0.01, lat(380), lon(319) + 0.1, lat(379)],
+        12,
+      ),
     ).toBe(false);
+  });
+
+  describe("past the band's last zoom", () => {
+    // Harbor detail from z14: only the NW quarter-ish of the center cell,
+    // i.e. z14 cells x 5072-5075, y 6064-6067 (children of z10 317,379).
+    const detailCells = new Set<string>();
+    for (let x = 317 * 16; x < 317 * 16 + 4; x++) {
+      for (let y = 379 * 16; y < 379 * 16 + 4; y++)
+        detailCells.add(`${x},${y}`);
+    }
+    const d = 2 ** 14;
+    const lon14 = (x: number) => (x / d) * 360 - 180;
+    const lat14 = (y: number) =>
+      (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / d))) * 180) / Math.PI;
+    const detail: CoverageLevel = {
+      zoom: 14,
+      cells: detailCells,
+      bbox: [lon14(5072), lat14(6068), lon14(5076), lat14(6064)],
+    };
+    const levels = [band, detail];
+    // Inside the center z10 cell, east of the harbor detail
+    const inland: [number, number, number, number] = [
+      lon14(5080) + 0.001,
+      lat14(6066) + 0.001,
+      lon14(5081) - 0.001,
+      lat14(6065) - 0.001,
+    ];
+    const harbor: [number, number, number, number] = [
+      lon14(5073) + 0.001,
+      lat14(6066) + 0.001,
+      lon14(5074) - 0.001,
+      lat14(6065) - 0.001,
+    ];
+
+    it("uses the band up to its last zoom", () => {
+      expect(isViewportCovered(levels, inland, 13.9)).toBe(true);
+    });
+
+    it("is uncovered outside the harbor detail", () => {
+      expect(isViewportCovered(levels, inland, 14)).toBe(false);
+      expect(isViewportCovered(levels, inland, 18)).toBe(false);
+    });
+
+    it("is covered inside the harbor detail at any deeper zoom", () => {
+      expect(isViewportCovered(levels, harbor, 14.5)).toBe(true);
+      expect(isViewportCovered(levels, harbor, 19)).toBe(true);
+    });
+  });
+});
+
+describe("coverageLevels", () => {
+  /** Every child cell of the given cells, `dz` zooms deeper. */
+  function descendants(cells: string[], dz: number): Set<string> {
+    const out = new Set<string>();
+    const f = 2 ** dz;
+    for (const cell of cells) {
+      const [x, y] = cell.split(",").map(Number);
+      for (let i = 0; i < f; i++) {
+        for (let j = 0; j < f; j++) out.add(`${x * f + i},${y * f + j}`);
+      }
+    }
+    return out;
+  }
+
+  const band = ["316,378", "317,378", "317,379"];
+  const harbor = ["5072,6064"]; // one z14 cell inside z10 317,379
+
+  it("returns one band level when every zoom keeps the footprint", () => {
+    const byZoom = new Map<number, Set<string>>();
+    for (let z = 10; z <= 15; z++) byZoom.set(z, descendants(band, z - 10));
+    const levels = coverageLevels(byZoom);
+    expect(levels?.map((l) => l.zoom)).toEqual([10]);
+  });
+
+  it("starts a level where the footprint shrinks to the harbors", () => {
+    const byZoom = new Map<number, Set<string>>([[9, new Set(["158,189"])]]);
+    for (let z = 10; z <= 13; z++) byZoom.set(z, descendants(band, z - 10));
+    byZoom.set(14, new Set(harbor));
+    byZoom.set(15, descendants(harbor, 1));
+    const levels = coverageLevels(byZoom);
+    expect(levels?.map((l) => l.zoom)).toEqual([10, 14]);
+    expect(levels?.[1].cells).toEqual(new Set(harbor));
+  });
+
+  it("treats zooms the archive lacks as uncovered", () => {
+    const byZoom = new Map<number, Set<string>>();
+    for (let z = 10; z <= 13; z++) byZoom.set(z, descendants(band, z - 10));
+    const levels = coverageLevels(byZoom);
+    expect(levels?.map((l) => [l.zoom, l.cells.size])).toEqual([
+      [10, 3],
+      [14, 0],
+    ]);
+  });
+
+  it("is null without tiles at planning zooms", () => {
+    expect(coverageLevels(new Map([[12, new Set(["1,1"])]]))).toBeNull();
   });
 });

@@ -13,6 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - On Android, the app now notices when the device goes offline: missing
   charts are reported as "no internet connection" rather than a network
   problem, and update checks are skipped while offline.
+- Street maps no longer disappear when zoomed in close a few miles inland
+  from a downloaded region's harbors; the online street map now fills in
+  where the downloaded one has no close-up detail.
 
 ## [1.3.0] - 2026-11-25
 
