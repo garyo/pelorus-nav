@@ -1,9 +1,8 @@
 /**
  * Cloudflare Worker entry point.
- * Serves the landing page at "/", the app at /app (via the assets binding's
- * SPA fallback), nautical PMTiles from R2 with HTTP Range support, and the
- * newsletter signup at POST /api/subscribe. Everything else comes from
- * static assets.
+ * Serves the landing page at "/", the app shell at /app, nautical PMTiles
+ * from R2 with HTTP Range support, and the newsletter signup at POST
+ * /api/subscribe. Everything else comes from static assets.
  */
 
 interface Env {
@@ -896,6 +895,44 @@ function withSecurityHeaders(response: Response, csp: string): Response {
   return secured;
 }
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
+
+const isAppPath = (pathname: string) => /^\/app(?:\/|$)/.test(pathname);
+const isExtensionless = (pathname: string) => !/\.[a-z0-9]+$/i.test(pathname);
+
+/**
+ * The static asset that answers a page URL: the landing page owns "/", the
+ * app shell answers every extensionless /app path, and guide directories
+ * resolve to their index.html (html_handling is "none" in wrangler.toml, so
+ * the assets binding maps no URL to another by itself). Anything else is
+ * served as named.
+ */
+export function assetPathFor(pathname: string): string {
+  if (pathname === "/") return "/landing.html";
+  if (pathname === "/privacy") return "/privacy.html";
+  if (!isExtensionless(pathname)) return pathname;
+  if (isAppPath(pathname)) return "/index.html";
+  if (pathname.startsWith("/doc/")) {
+    return `${pathname.replace(/\/$/, "")}/index.html`;
+  }
+  return pathname;
+}
+
+/** Guide HTML files that are not pages of their own. */
+const NON_PAGE_GUIDE_FILES = new Set(["404", "index"]);
+
+/**
+ * The user-guide page a missing extensionless URL most likely meant: a bare
+ * page name at the site root (/features) or inside the guide (/doc/userguide/
+ * routes), whose real URL is /doc/userguide/<name>.html.
+ */
+export function guidePageFor(pathname: string): string | null {
+  const name = pathname.match(/^\/(?:doc\/userguide\/)?([a-z0-9-]+)\/?$/i)?.[1];
+  return name && !NON_PAGE_GUIDE_FILES.has(name)
+    ? `/doc/userguide/${name}.html`
+    : null;
+}
+
 export default {
   async fetch(
     request: Request,
@@ -903,6 +940,14 @@ export default {
     ctx: ExecutionContext,
   ): Promise<Response> {
     const url = new URL(request.url);
+
+    // One origin for search engines and users alike: Cloudflare passes
+    // plain-HTTP requests through to the worker, so send them to HTTPS.
+    // (`wrangler dev` serves plain HTTP on localhost.)
+    if (url.protocol === "http:" && !LOCAL_HOSTS.has(url.hostname)) {
+      url.protocol = "https:";
+      return Response.redirect(url.toString(), 301);
+    }
 
     // CORS preflight, for both tile Range requests and the JSON API posts
     // from the native app's cross-site origin. Must precede the route
@@ -958,44 +1003,17 @@ export default {
       return handleCspReport(request, env);
     }
 
-    // The marketing landing page owns the root URL; the app lives at /app
-    // (an extensionless path, so the assets binding's SPA fallback serves the
-    // app shell there with no further routing here). html_handling is "none"
-    // in wrangler.toml, so .html assets resolve at their exact URLs.
-    if (url.pathname === "/") {
-      return withSecurityHeaders(
-        await env.ASSETS.fetch(
-          new Request(new URL("/landing.html", url), request),
-        ),
-        SITE_CSP_REPORT_ONLY,
-      );
-    }
-
     // Online user guide (VitePress, built into dist/doc/userguide by
-    // `bun run build`). html_handling is "none", so directory URLs must be
-    // rewritten to their index.html here; VitePress page links carry .html
-    // extensions and resolve as plain assets.
+    // `bun run build`); its page links carry .html extensions.
     if (url.pathname === "/doc" || url.pathname === "/doc/") {
       return Response.redirect(new URL("/doc/userguide/", url).toString(), 302);
     }
-    if (/^\/doc\//.test(url.pathname) && !/\.[a-z0-9]+$/i.test(url.pathname)) {
-      const dir = url.pathname.replace(/\/$/, "");
-      return withSecurityHeaders(
-        await env.ASSETS.fetch(
-          new Request(new URL(`${dir}/index.html`, url), request),
-        ),
-        SITE_CSP_REPORT_ONLY,
-      );
-    }
 
-    // Privacy policy at a clean URL (required by Play Store / App Store).
-    if (url.pathname === "/privacy") {
-      return withSecurityHeaders(
-        await env.ASSETS.fetch(
-          new Request(new URL("/privacy.html", url), request),
-        ),
-        SITE_CSP_REPORT_ONLY,
-      );
+    // The privacy policy lives at a clean URL (the one given to the Play
+    // Store and App Store); one URL per page keeps search engines from
+    // indexing duplicates.
+    if (url.pathname === "/privacy.html") {
+      return Response.redirect(new URL("/privacy", url).toString(), 301);
     }
 
     // Serve PMTiles, coverage GeoJSON, and search indices from R2
@@ -1011,44 +1029,35 @@ export default {
       return handleTilesRequest(request, env, key);
     }
 
-    const response = await env.ASSETS.fetch(request);
+    const assetPath = assetPathFor(url.pathname);
+    const response = await env.ASSETS.fetch(
+      assetPath === url.pathname
+        ? request
+        : new Request(new URL(assetPath, url), request),
+    );
 
-    // The assets binding's SPA fallback returns 200 index.html for ANY
-    // missing path. For asset-like paths (anything with a file extension
-    // other than .html) that turns a missing file into HTML that clients
-    // try to parse as data — e.g. MapLibre glyph PBFs. Return an honest
-    // 404 instead; the SPA fallback stays for extensionless app routes.
-    const isAssetPath = /\.(?!html?$)[a-z0-9]+$/i.test(url.pathname);
-    if (
-      isAssetPath &&
-      response.headers.get("content-type")?.includes("text/html")
-    ) {
-      return new Response("Not found", { status: 404 });
+    // A missing path is an honest 404 (not_found_handling = "404-page" in
+    // wrangler.toml: the guide's own 404 page inside /doc/userguide/), except
+    // that a bare guide page name redirects to the page itself.
+    if (response.status === 404 && isExtensionless(url.pathname)) {
+      const guidePage = guidePageFor(url.pathname);
+      if (guidePage) {
+        const probe = await env.ASSETS.fetch(
+          new Request(new URL(guidePage, url), { method: "HEAD" }),
+        );
+        if (probe.ok) {
+          return Response.redirect(new URL(guidePage, url).toString(), 301);
+        }
+      }
     }
 
-    // Same honesty for extensionless paths outside /app. The app shell
-    // belongs at /app only — matching the service worker's navigation
-    // allowlist — and future site sections (/docs, /help, …) get explicit
-    // routes above, so an unrouted path is a real 404, not a surprise
-    // copy of the app.
-    const isAppPath = /^\/app(?:\/|$)/.test(url.pathname);
-    const isExtensionless = !/\.[a-z0-9]+$/i.test(url.pathname);
-    if (
-      !isAppPath &&
-      isExtensionless &&
-      response.headers.get("content-type")?.includes("text/html")
-    ) {
-      return new Response("Not found", { status: 404 });
-    }
-
-    // Hardening headers on any HTML the assets binding serves (the /app
-    // shell via SPA fallback, guide pages, landing assets fetched by exact
-    // URL). The app shell gets the app CSP; every other page is static site
-    // content. Non-HTML assets pass through untouched.
+    // Hardening headers on any HTML page: the app shell gets the app CSP;
+    // every other page is static site content. Non-HTML assets pass through
+    // untouched.
     if (response.headers.get("content-type")?.includes("text/html")) {
       return withSecurityHeaders(
         response,
-        isAppPath ? APP_CSP_REPORT_ONLY : SITE_CSP_REPORT_ONLY,
+        isAppPath(url.pathname) ? APP_CSP_REPORT_ONLY : SITE_CSP_REPORT_ONLY,
       );
     }
 

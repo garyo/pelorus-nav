@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import worker, { parseRange, resolveRange } from "./worker";
+import worker, {
+  assetPathFor,
+  guidePageFor,
+  parseRange,
+  resolveRange,
+} from "./worker";
 
 type WorkerEnv = Parameters<typeof worker.fetch>[1];
 
@@ -172,5 +177,94 @@ describe("CSP reports", () => {
     await expect(
       postReport(new Error("put: internal (10001)")),
     ).rejects.toThrow("10001");
+  });
+});
+
+describe("page routing", () => {
+  /** An assets binding holding `files` (path → HTML), with the "404-page"
+   *  not-found handling of wrangler.toml. */
+  function fakeAssets(files: Record<string, string>): Fetcher {
+    return {
+      async fetch(input: Request) {
+        const body = files[new URL(input.url).pathname];
+        return body === undefined
+          ? new Response("Not found", { status: 404 })
+          : new Response(body, { headers: { "content-type": "text/html" } });
+      },
+    } as unknown as Fetcher;
+  }
+
+  const env = {
+    ASSETS: fakeAssets({
+      "/landing.html": "landing",
+      "/index.html": "app shell",
+      "/privacy.html": "privacy",
+      "/doc/userguide/index.html": "guide",
+      "/doc/userguide/routes.html": "routes",
+    }),
+  } as unknown as WorkerEnv;
+
+  const get = (url: string) =>
+    worker.fetch(new Request(url), env, {} as ExecutionContext);
+
+  it("maps page URLs to their assets", () => {
+    expect(assetPathFor("/")).toBe("/landing.html");
+    expect(assetPathFor("/privacy")).toBe("/privacy.html");
+    expect(assetPathFor("/app")).toBe("/index.html");
+    expect(assetPathFor("/app/")).toBe("/index.html");
+    expect(assetPathFor("/doc/userguide/")).toBe("/doc/userguide/index.html");
+    expect(assetPathFor("/doc/userguide/routes.html")).toBe(
+      "/doc/userguide/routes.html",
+    );
+    expect(assetPathFor("/apple")).toBe("/apple");
+  });
+
+  it("guesses the guide page a bare page name meant", () => {
+    expect(guidePageFor("/features")).toBe("/doc/userguide/features.html");
+    expect(guidePageFor("/doc/userguide/routes/")).toBe(
+      "/doc/userguide/routes.html",
+    );
+    expect(guidePageFor("/a/b")).toBeNull();
+    expect(guidePageFor("/404")).toBeNull();
+  });
+
+  it("redirects plain HTTP to HTTPS", async () => {
+    const response = await get("http://pelorus-nav.com/privacy?x=1");
+    expect(response.status).toBe(301);
+    expect(response.headers.get("location")).toBe(
+      "https://pelorus-nav.com/privacy?x=1",
+    );
+    expect((await get("http://localhost:8787/privacy")).status).toBe(200);
+  });
+
+  it("redirects /privacy.html to its clean URL", async () => {
+    const response = await get("https://pelorus-nav.com/privacy.html");
+    expect(response.status).toBe(301);
+    expect(response.headers.get("location")).toBe(
+      "https://pelorus-nav.com/privacy",
+    );
+  });
+
+  it("serves the app shell only under /app", async () => {
+    expect(await (await get("https://pelorus-nav.com/app")).text()).toBe(
+      "app shell",
+    );
+    expect((await get("https://pelorus-nav.com/nowhere")).status).toBe(404);
+    expect(
+      (await get("https://pelorus-nav.com/doc/userguide/nowhere.html")).status,
+    ).toBe(404);
+  });
+
+  it("redirects a bare guide page name to the page", async () => {
+    for (const url of [
+      "https://pelorus-nav.com/routes",
+      "https://pelorus-nav.com/doc/userguide/routes",
+    ]) {
+      const response = await get(url);
+      expect(response.status).toBe(301);
+      expect(response.headers.get("location")).toBe(
+        "https://pelorus-nav.com/doc/userguide/routes.html",
+      );
+    }
   });
 });

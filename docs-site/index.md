@@ -55,5 +55,5 @@ and GPS can fail — never rely on a single source of navigation information.
   with questions, suggestions, or anything else.
 - **Issues and feature requests** are welcome on
   [GitHub](https://github.com/garyo/pelorus-nav/issues).
-- The [privacy policy](https://pelorus-nav.com/privacy.html) explains what
+- The [privacy policy](https://pelorus-nav.com/privacy) explains what
   little leaves your device, and when.
