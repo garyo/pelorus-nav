@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   appendTrackPoint,
+  deleteTrack,
   getAllTrackMetas,
   getTrackPoints,
   saveTrackMeta,
@@ -236,6 +237,76 @@ describe("TrackRecorder gap-split distance", () => {
     const track = recorder.getCurrentTrack();
     expect(track).not.toBeNull();
     expect(track?.totalDistanceNM).toBe(0);
+  });
+});
+
+describe("TrackRecorder drained burst", () => {
+  const fakeStorage = new Map<string, string>();
+  const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+  const MIN = 60_000;
+
+  beforeEach(() => {
+    fakeStorage.clear();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => fakeStorage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        fakeStorage.set(k, v);
+      },
+      removeItem: (k: string) => {
+        fakeStorage.delete(k);
+      },
+    });
+    vi.mocked(appendTrackPoint).mockClear();
+    vi.mocked(saveTrackMeta).mockClear();
+    vi.mocked(deleteTrack).mockClear();
+    // The store holds what was saved, so the periodic meta save merges a
+    // stored copy distinct from the recorder's live one.
+    vi.mocked(getAllTrackMetas).mockImplementation(async () =>
+      vi.mocked(saveTrackMeta).mock.calls.map(([meta]) => ({ ...meta })),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // The native buffer drained when the app comes back on screen: every fix
+  // is delivered synchronously, one after another, without waiting for the
+  // recorder to store the previous one. Field case: a 40-minute drive
+  // recorded in the background after the car sat parked for 90 minutes.
+  it("records a whole burst that begins past the gap split as one track", async () => {
+    const nav = new FakeNavManager();
+    const recorder = new TrackRecorder(nav as unknown as NavigationDataManager);
+    recorder.start();
+    await settle();
+
+    const t0 = Date.parse("2026-12-11T19:40:00.000Z");
+    for (let i = 0; i < 5; i++)
+      nav.feed(fix(42.3, -71.2 + i * 0.001, t0 + i * 1000));
+    await settle();
+    const outbound = recorder.getCurrentTrack()?.id;
+
+    const back = t0 + 90 * MIN;
+    const count = 130;
+    for (let i = 0; i < count; i++) {
+      nav.feed(fix(42.3 + i * 0.002, -71.2, back + i * 16_000));
+    }
+    await settle();
+
+    const returnTrack = recorder.getCurrentTrack();
+    expect(returnTrack?.id).not.toBe(outbound);
+    expect(returnTrack?.pointCount).toBe(count);
+    const returnIds = new Set(
+      vi
+        .mocked(appendTrackPoint)
+        .mock.calls.slice(5)
+        .map(([id]) => id),
+    );
+    expect([...returnIds]).toEqual([returnTrack?.id]);
+
+    recorder.stop();
+    await settle();
+    expect(deleteTrack).not.toHaveBeenCalled();
   });
 });
 

@@ -108,6 +108,17 @@ export function isGapGlitch(
   return speedKn > maxSpeedKn;
 }
 
+/** The meta fields the recorder measures; the user edits every other one. */
+function measurements(
+  meta: TrackMeta,
+): Pick<TrackMeta, "pointCount" | "durationMs" | "totalDistanceNM"> {
+  return {
+    pointCount: meta.pointCount,
+    durationMs: meta.durationMs,
+    totalDistanceNM: meta.totalDistanceNM,
+  };
+}
+
 type RecorderListener = () => void;
 
 /** A resumed track's first fix came `gapMs` after its last stored point;
@@ -202,12 +213,7 @@ export class TrackRecorder {
   private async mergeWithStoredMeta(meta: TrackMeta): Promise<TrackMeta> {
     const stored = (await getAllTrackMetas()).find((m) => m.id === meta.id);
     if (!stored) return meta;
-    return {
-      ...stored,
-      pointCount: meta.pointCount,
-      durationMs: meta.durationMs,
-      totalDistanceNM: meta.totalDistanceNM,
-    };
+    return { ...stored, ...measurements(meta) };
   }
 
   /**
@@ -518,10 +524,14 @@ export class TrackRecorder {
       this.lastRecordedTime > 0 &&
       now - this.lastRecordedTime > GAP_THRESHOLD_MS;
     this.reportResumeGap(now, split);
+    let closingSave: Promise<void> | null = null;
     if (split && this.currentTrack) {
-      // Save final state of old track before starting new one
+      // Save the old track's final state, awaited only once this fix's own
+      // state is in place (see the append below).
       if (this.trackPersisted) {
-        await saveTrackMeta(await this.mergeWithStoredMeta(this.currentTrack));
+        closingSave = this.mergeWithStoredMeta(this.currentTrack).then(
+          (merged) => saveTrackMeta(merged),
+        );
       }
       this.currentTrack = null;
       this.trackPersisted = false;
@@ -631,11 +641,16 @@ export class TrackRecorder {
     track.durationMs = Math.max(0, now - track.createdAt);
 
     // Update state BEFORE awaiting, so a fix arriving mid-write is measured
-    // against this one rather than its predecessor.
+    // against this one rather than its predecessor. A drained backlog
+    // delivers its fixes back to back without waiting for this call, so
+    // nothing above may await once the resume has settled: a fix that
+    // yielded before updating the state would leave the next fix of the
+    // burst to split off (or create) a track of its own.
     this.lastRecordedTime = now;
     this.lastLat = data.latitude;
     this.lastLon = data.longitude;
 
+    if (closingSave) await closingSave;
     try {
       await appendTrackPoint(track.id, point);
     } catch (err) {
@@ -676,10 +691,13 @@ export class TrackRecorder {
       // Periodic point-count/aggregate save. Adopt the stored copy's
       // user-editable fields first, so a mid-recording rename in the track
       // manager survives this write and flows into the resume copy below.
+      // Folded into the live object rather than replacing it: fixes still in
+      // flight hold `track` and must go on counting into it, so its own
+      // measurements (counted on while the read was pending) win.
       const merged = await this.mergeWithStoredMeta(track);
       if (this.currentTrack !== track) return;
-      this.currentTrack = merged;
-      await saveTrackMeta(merged);
+      Object.assign(track, merged, measurements(track));
+      await saveTrackMeta(track);
     }
     if (this.ingesting) return;
     this.notify();

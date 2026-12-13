@@ -16,6 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Street maps no longer disappear when zoomed in close a few miles inland
   from a downloaded region's harbors; the online street map now fills in
   where the downloaded one has no close-up detail.
+- A track recorded with the app in the background, after a stop of more
+  than 30 minutes, is no longer lost when you return to the app and stop
+  recording. It is saved as a new track, as the time gap calls for.
 
 ## [1.3.0] - 2026-11-25
 
