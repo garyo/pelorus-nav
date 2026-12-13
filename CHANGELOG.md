@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-13
+
 ### Fixed
 - Place search works offline in downloaded chart regions, using the search
   index saved with their charts; before, it needed an internet connection.
