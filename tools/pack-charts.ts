@@ -41,6 +41,8 @@ interface ChartInfo {
   maxzoom: number;
   tiles: number;
   bytes: number;
+  /** Tile image format from the metadata ("png", "jpg", "webp"). */
+  format: string;
 }
 
 function usage(msg?: string): never {
@@ -121,6 +123,9 @@ function readInfo(path: string): ChartInfo {
       maxzoom: zooms.maxz,
       tiles: zooms.n,
       bytes: statSync(path).size,
+      format: (meta.get("format") ?? "png")
+        .toLowerCase()
+        .replace("jpeg", "jpg"),
     };
   } finally {
     db.close();
@@ -243,9 +248,17 @@ try {
   }
 
   const name = outName ?? basename(out, ".pmtiles");
+  // A PMTiles archive declares one tile type. Mixed sources still display
+  // (browsers sniff the image data), but the header can only name one.
+  const formats = [...new Set(charts.map((c) => c.format))];
+  if (formats.length > 1) {
+    console.warn(
+      `warning: mixed tile formats (${formats.join(", ")}); labeling the archive ${formats[0]}`,
+    );
+  }
   const metadata: [string, string][] = [
     ["name", name],
-    ["format", "png"],
+    ["format", formats[0]],
     ["type", "overlay"],
     ["version", "1.0"],
     ["bounds", union.join(",")],
