@@ -2355,6 +2355,10 @@ body {
 
 .manager-body {
   overflow-y: auto;
+  /* Panels rebuild their rows wholesale on every change, which throws off
+     the browser's scroll anchoring: it scrolls the list instead of holding
+     the position. */
+  overflow-anchor: none;
   flex: 1;
   padding: 4px 0;
 }

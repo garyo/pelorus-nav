@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+- The Routes, Waypoints and Tracks lists keep their scroll position when you
+  show or hide an item, instead of jumping.
+
 ## [1.3.1] - 2026-12-13
 
 ### Fixed
