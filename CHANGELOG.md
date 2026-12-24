@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Fixed
+- On iPhones and iPads with iOS 27, the app opens again; version 1.3.1 closed
+  immediately at launch.
 - The Routes, Waypoints and Tracks lists keep their scroll position when you
   show or hide an item, instead of jumping.
 
