@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-24
+
 ### Fixed
 - On iPhones and iPads with iOS 27, the app opens again; version 1.3.1 closed
   immediately at launch.
