@@ -245,7 +245,8 @@ export class NavigationHUD {
       settings.bearingMode === "magnetic"
         ? `  ${formatDeclination(data.latitude, data.longitude)}`
         : "";
-    this.cogSogLine.textContent = `COG ${formatCOG(data.cog, data.latitude, data.longitude)}  SOG ${formatSpeed(data.sog, settings.speedUnit)}${varText}`;
+    const { sog, cog } = this.navManager.getDisplayVelocity();
+    this.cogSogLine.textContent = `COG ${formatCOG(cog, data.latitude, data.longitude)}  SOG ${formatSpeed(sog, settings.speedUnit)}${varText}`;
   }
 
   /** Colour the source tag from link state + fix freshness. */

@@ -323,3 +323,30 @@ describe("NavigationDataManager fixlessState", () => {
     return expect(mgr.requestDeviceDiag()).resolves.toBeNull();
   });
 });
+
+describe("NavigationDataManager displayed velocity", () => {
+  it("damps a jumpy velocity for display only, and forgets it with the source", () => {
+    const mgr = new NavigationDataManager();
+    const provider = new FakeProvider();
+    mgr.registerProvider(provider);
+    mgr.setActiveProvider("fake");
+    const none = { sog: null, cog: null };
+    expect(mgr.getDisplayVelocity()).toEqual(none);
+    for (let i = 0; i < 20; i++) {
+      const odd = i % 2 === 1;
+      provider.emit({
+        sog: odd ? 8 : 4,
+        cog: odd ? 80 : 110,
+        timestamp: 1_000_000 + i * 1000,
+      });
+    }
+    expect(mgr.getLastData()?.sog).toBe(8);
+    expect(mgr.getLastData()?.cog).toBe(80);
+    const shown = mgr.getDisplayVelocity();
+    expect(shown.sog).toBeCloseTo(6, 0);
+    expect(shown.cog).toBeCloseTo(90, -1);
+    expect(mgr.diagnosticsSnapshot()).toContain("damping 100%");
+    mgr.setActiveProvider("fake");
+    expect(mgr.getDisplayVelocity()).toEqual(none);
+  });
+});

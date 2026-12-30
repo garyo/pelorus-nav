@@ -8,6 +8,7 @@ import {
 } from "./ActiveNavigation";
 import type { NavigationData } from "./NavigationData";
 import type { SpeedAverage } from "./speed-average";
+import type { Velocity } from "./velocity-damping";
 
 // restore() loads routes/waypoints from IndexedDB — serve them from memory.
 const dbMock = vi.hoisted(() => ({ routes: [] as unknown[] }));
@@ -124,6 +125,7 @@ describe("restore", () => {
         onGPS = cb;
       },
       getSpeedAverage: () => null,
+      getDisplayVelocity: () => ({ sog: null, cog: null }),
       getLastData: () =>
         fix
           ? ({ latitude: fix.lat, longitude: fix.lon } as NavigationData)
@@ -203,6 +205,7 @@ describe("stop-on-delete", () => {
     const navManager = {
       subscribe: () => {},
       getSpeedAverage: () => null,
+      getDisplayVelocity: () => ({ sog: null, cog: null }),
       getLastData: () => null,
     } as unknown as ConstructorParameters<typeof ActiveNavigationManager>[0];
     return new ActiveNavigationManager(navManager);
@@ -321,6 +324,7 @@ describe("destDistanceNM", () => {
     const navManager = {
       subscribe: () => {},
       getSpeedAverage: () => null,
+      getDisplayVelocity: () => ({ sog: null, cog: null }),
       getLastData: () => ({
         latitude: lat,
         longitude: lon,
@@ -401,6 +405,7 @@ describe("arrival events", () => {
         onGPS = cb;
       },
       getSpeedAverage: () => null,
+      getDisplayVelocity: () => ({ sog: null, cog: null }),
       getLastData: () => last,
     } as unknown as ConstructorParameters<typeof ActiveNavigationManager>[0];
     return new ActiveNavigationManager(navManager);
@@ -596,6 +601,7 @@ describe("temporary goto targets", () => {
         onGPS = cb;
       },
       getSpeedAverage: () => null,
+      getDisplayVelocity: () => ({ sog: null, cog: null }),
       getLastData: () => last,
     } as unknown as ConstructorParameters<typeof ActiveNavigationManager>[0];
     return new ActiveNavigationManager(navManager);
@@ -701,6 +707,7 @@ describe("starting a route before the first fix", () => {
         onGPS = cb;
       },
       getSpeedAverage: () => null,
+      getDisplayVelocity: () => ({ sog: null, cog: null }),
       getLastData: () => last,
     } as unknown as ConstructorParameters<typeof ActiveNavigationManager>[0];
     return new ActiveNavigationManager(navManager);
@@ -781,10 +788,15 @@ describe("time to go", () => {
     };
   }
 
-  function makeNav(avg: SpeedAverage | null, at = { lat: 42.05, lon: -71.0 }) {
+  function makeNav(
+    avg: SpeedAverage | null,
+    at = { lat: 42.05, lon: -71.0 },
+    shown: Velocity = { sog: null, cog: null },
+  ) {
     const navManager = {
       subscribe: () => {},
       getSpeedAverage: () => avg,
+      getDisplayVelocity: () => shown,
       getLastData: () => ({
         latitude: at.lat,
         longitude: at.lon,
@@ -870,5 +882,12 @@ describe("time to go", () => {
     expect(info.ttgWaypointMs).toBeGreaterThan(0);
     expect(info.ttgDestMs).toBeCloseTo(info.ttgWaypointMs, -3);
     expect(info.timesProvisional).toBe(true);
+  });
+
+  it("takes VMG and steer from the displayed velocity", () => {
+    const nav = makeNav(null, { lat: 42.05, lon: -71.0 }, { sog: 4, cog: 60 });
+    nav.startGoto({ id: "w9", name: "WP", lat: 42.1, lon: -71.0 });
+    expect(nav.getInfo()?.vmgKn).toBeCloseTo(2, 6);
+    expect(Math.abs(nav.getInfo()?.steerDeg ?? 0)).toBeCloseTo(60, 6);
   });
 });

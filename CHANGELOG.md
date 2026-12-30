@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+- The displayed speed, course, VMG and steering correction are steadier with
+  GPS receivers whose speed jumps around from one reading to the next. While
+  it does, the last 10 to 15 seconds are averaged, so changes take longer to
+  show.
+
 ## [1.3.2] - 2026-12-24
 
 ### Fixed

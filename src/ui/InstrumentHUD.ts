@@ -247,7 +247,10 @@ export function createInstrumentHUD(
     // On GPS signal loss, fixes stop arriving and the last one would otherwise
     // linger forever (e.g. frozen at 40 kn in a tunnel). Treat a stale fix as
     // no data so every motion/nav cell reads "--".
-    const data = navManager.isFixStale() ? null : lastData;
+    const data =
+      navManager.isFixStale() || !lastData
+        ? null
+        : { ...lastData, ...navManager.getDisplayVelocity() };
     const shown: string[] = data ? [] : ["NO GPS"];
     for (const c of [...baseCells, ...navCells]) {
       const f = c.def.format(data, s);

@@ -367,16 +367,16 @@ export class ActiveNavigationManager {
     this.notify();
   };
 
-  /** Compute VMG and steer correction from current GPS COG/SOG. */
+  /** VMG and steer correction, from the same COG and SOG the HUD shows. */
   private deriveCourseInfo(
     bearingDeg: number,
     data: NavigationData,
   ): { vmgKn: number | null; steerDeg: number | null } {
-    const cog = data.cog ?? data.heading ?? null;
-    const sog = data.sog ?? null;
+    const { sog, cog: shownCog } = this.navManager.getDisplayVelocity();
+    const cog = shownCog ?? data.heading;
     if (cog == null) return { vmgKn: null, steerDeg: null };
     const steer = bearingDelta(bearingDeg, cog);
-    const vmg = sog != null ? sog * Math.cos((steer * Math.PI) / 180) : null;
+    const vmg = sog !== null ? sog * Math.cos((steer * Math.PI) / 180) : null;
     return { vmgKn: vmg, steerDeg: steer };
   }
 

@@ -22,6 +22,7 @@ import type {
 } from "./NavigationData";
 import type { StretchVerdict } from "./receiver-velocity";
 import { createSpeedAverager, type SpeedAverage } from "./speed-average";
+import { createVelocityDamper, type Velocity } from "./velocity-damping";
 
 export type RateMode = "adaptive" | "manual";
 export type FilterMode = "auto" | "strong" | "normal";
@@ -59,6 +60,10 @@ const tr = (n: number | null): string =>
 /** ~0.1 m precision — enough to reconstruct the raw track offline. */
 const co = (n: number): string => n.toFixed(6);
 
+const NO_VELOCITY: Velocity = { sog: null, cog: null };
+const describeVelocity = (v: Velocity): string =>
+  `${tr(v.sog)} kn ${v.cog === null ? "-" : Math.round(v.cog)}°`;
+
 /** Floor for the staleness threshold so slow broadcast rates still flag a
  *  dropped link within a few seconds. */
 export const GPS_STALE_FLOOR_MS = 4000;
@@ -88,6 +93,9 @@ export class NavigationDataManager {
   private qualityDetector = new GPSQualityDetector();
   // Passage-average speed for ETAs (fed every fix, not just broadcasts)
   private speedAverager = createSpeedAverager();
+  // Steadies the shown speed and course while jumpy (fed every fix)
+  private velocityDamper = createVelocityDamper();
+  private displayVelocity: Velocity = NO_VELOCITY;
   private filterMode: FilterMode = "auto";
   /** Last-logged verdict on the receiver's own speed and course. */
   private receiverVelocityTrusted = true;
@@ -135,6 +143,11 @@ export class NavigationDataManager {
     const data = this.gpsFilter.filter(raw, q);
     this.noteReceiverVelocity();
     this.lastData = data;
+    this.displayVelocity = this.velocityDamper.add(
+      data,
+      data.timestamp,
+      !this.gpsFilter.receiverVelocityCheck.trusted,
+    );
     this.speedAverager.addSample(data.sog, data.cog, data.timestamp);
     const avg = this.speedAverager.get();
     gpsDiagLog.logAverage(
@@ -147,12 +160,13 @@ export class NavigationDataManager {
       const nowMs = Date.now();
       const dt = this.lastRawWallMs ? nowMs - this.lastRawWallMs : 0;
       this.lastRawWallMs = nowMs;
-      // raw_sog = module Doppler; filt_sog = what the UI shows: the Doppler,
-      // or the Kalman velocity while the Doppler is untrusted.
+      // raw_sog = module Doppler; filt_sog = the Doppler, or the Kalman
+      // velocity while the Doppler is untrusted; disp_* = what the HUD
+      // shows: filt_*, damped while the speed is jumpy.
       diag(
         "gps",
         `fix dt=${dt} raw_sog=${tr(raw.sog)} raw_cog=${tr(raw.cog)} ` +
-          `filt_sog=${tr(data.sog)} filt_cog=${tr(data.cog)} acc=${tr(raw.accuracy)} ` +
+          `filt_sog=${tr(data.sog)} filt_cog=${tr(data.cog)} disp_sog=${tr(this.displayVelocity.sog)} disp_cog=${tr(this.displayVelocity.cog)} acc=${tr(raw.accuracy)} ` +
           `q=${tr(q)} tier=${this.adaptiveCtrl.getState().tier} ` +
           `raw_lat=${co(raw.latitude)} raw_lon=${co(raw.longitude)} ` +
           `filt_lat=${co(data.latitude)} filt_lon=${co(data.longitude)}`,
@@ -355,6 +369,12 @@ export class NavigationDataManager {
     return this.lastData;
   }
 
+  /** Speed and course over ground to show: the last fix's, damped while the
+   *  speed is jumpy (see velocity-damping.ts). */
+  getDisplayVelocity(): Velocity {
+    return this.displayVelocity;
+  }
+
   /** Passage-average speed for ETAs; null until 30 s of fixes exist. */
   getSpeedAverage(): SpeedAverage | null {
     return this.speedAverager.get();
@@ -425,6 +445,7 @@ export class NavigationDataManager {
       `fix age: ${Number.isFinite(fixAge) ? `${Math.round(fixAge)} ms` : "(no fix this session)"}`,
       `state: ${this.isFixStale() ? this.fixlessState().toUpperCase() : "live fix"}`,
       `speed/course: ${this.gpsFilter.receiverVelocityCheck.trusted ? "receiver's" : "from positions"} (last check: ${describeVerdict(this.gpsFilter.receiverVelocityCheck)})`,
+      `shown: ${describeVelocity(this.displayVelocity)}, undamped ${describeVelocity(this.lastData ?? NO_VELOCITY)} (damping ${Math.round(this.velocityDamper.strength() * 100)}%)`,
     );
     return lines.join("\n");
   }
@@ -461,6 +482,8 @@ export class NavigationDataManager {
     this.receiverVelocityTrusted = true;
     this.qualityDetector.reset();
     this.speedAverager.reset();
+    this.velocityDamper.reset();
+    this.displayVelocity = NO_VELOCITY;
     this.adaptiveCtrl.reset();
     this.lastHintedIntervalMs = -1;
     const provider = this.providers.find((p) => p.id === id) ?? null;

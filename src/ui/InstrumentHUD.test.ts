@@ -24,6 +24,9 @@ class FakeNavManager {
   isFixStale(): boolean {
     return false;
   }
+  getDisplayVelocity() {
+    return { sog: 5, cog: 90 };
+  }
   gpsBatteryInfo(): null {
     return null;
   }

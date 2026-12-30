@@ -12,10 +12,10 @@ import { toRadians } from "../utils/coordinates";
 /**
  * Default circular buffer window in milliseconds.
  *
- * 2026-06 field tuning: this smoother consumes COG/SOG that the GPS Kalman
- * filter has already smoothed, so a wide window double-counted — through a
- * measured 109° tack, window 5 s + tau 2 s added ~6 s on top of the
- * Kalman's ~4 s. Halving both cut total course-line slew from ~10 s to ~7 s.
+ * Kept short so the course line comes around promptly in a tack. For most
+ * receivers this is the only smoothing their COG/SOG get: GPSFilter passes
+ * the receiver's own through as sent. Only a velocity derived from positions
+ * has been through the Kalman filter first, which adds lag of its own.
  */
 const DEFAULT_BUFFER_WINDOW_MS = 2_500;
 
