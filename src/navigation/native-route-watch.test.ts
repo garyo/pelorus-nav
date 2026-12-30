@@ -21,7 +21,12 @@ const route: Route = {
 describe("sandboxRouteFor", () => {
   it("sends the route's waypoints and leg", () => {
     expect(
-      sandboxRouteFor({ type: "route", route, legIndex: 1 }, true, 0.05),
+      sandboxRouteFor(
+        { type: "route", route, legIndex: 1 },
+        true,
+        0.05,
+        "auto",
+      ),
     ).toEqual({
       waypoints: [
         { lat: 1, lon: 2, name: "A" },
@@ -29,14 +34,20 @@ describe("sandboxRouteFor", () => {
       ],
       legIndex: 1,
       arrivalRadiusNM: 0.05,
+      filterMode: "auto",
     });
   });
 
   it("sends nothing with the chime off or no route", () => {
     expect(
-      sandboxRouteFor({ type: "route", route, legIndex: 1 }, false, 0.05),
+      sandboxRouteFor(
+        { type: "route", route, legIndex: 1 },
+        false,
+        0.05,
+        "auto",
+      ),
     ).toBeNull();
-    expect(sandboxRouteFor({ type: "idle" }, true, 0.05)).toBeNull();
+    expect(sandboxRouteFor({ type: "idle" }, true, 0.05, "auto")).toBeNull();
   });
 });
 
@@ -59,6 +70,7 @@ describe("nativeLegAhead", () => {
     ],
     legIndex,
     arrivalRadiusNM: 0.1,
+    filterMode: "auto" as const,
   });
 
   it("gives the leg the native side reached ahead on the same route", () => {

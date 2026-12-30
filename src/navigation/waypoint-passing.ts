@@ -103,9 +103,10 @@ const ON_WAYPOINT_NM = 0.001;
  * arrival: a vessel still heading for the waypoint has yet to reach it, and
  * on a large circle that is minutes early, and at a racing mark many lengths.
  *
- * With no course to close along (stopped or drifting), only a `destination`
- * is reached: stopping there is arriving, but stopping short of a waypoint
- * on the way is not getting past it.
+ * With no course to close along, it is reached only by a vessel `atRest`
+ * there: one that has stopped at its destination. Stopping short of a
+ * waypoint on the way is not getting past it, and a moment without a course
+ * is not stopping.
  */
 export function waypointReached(
   lat: number,
@@ -113,12 +114,12 @@ export function waypointReached(
   cogDeg: number | null,
   wp: LatLon,
   arrivalRadiusNM: number,
-  destination: boolean,
+  atRest: boolean,
 ): boolean {
   const dist = haversineDistanceNM(lat, lon, wp.lat, wp.lon);
   if (dist >= arrivalRadiusNM) return false;
   if (dist < ON_WAYPOINT_NM) return true;
-  if (cogDeg === null) return destination;
+  if (cogDeg === null) return atRest;
   const offBow = bearingDelta(
     initialBearingDeg(lat, lon, wp.lat, wp.lon),
     cogDeg,

@@ -62,12 +62,21 @@ class RouteSandbox(
         }
     }
 
-    fun onFix(lat: Double, lon: Double, sogKn: Double?, cogDeg: Double?) = executor.execute {
+    /** Follow the route on one fix as the receiver gave it, taken at `timeMs`. */
+    fun onFix(
+        lat: Double,
+        lon: Double,
+        sogKn: Double?,
+        cogDeg: Double?,
+        accuracyM: Double?,
+        timeMs: Long,
+    ) = executor.execute {
         if (route == null || finished) return@execute
         val iso = isolate ?: connect() ?: return@execute
         try {
             val result = iso.evaluateJavaScriptAsync(
-                "pelorusRoute.onFix($lat, $lon, ${sogKn ?: "null"}, ${cogDeg ?: "null"})",
+                "pelorusRoute.onFix($lat, $lon, ${sogKn ?: "null"}, ${cogDeg ?: "null"}, " +
+                    "${accuracyM ?: "null"}, $timeMs)",
             ).get(EVAL_TIMEOUT_S, TimeUnit.SECONDS)
             if (result.isEmpty()) return@execute
             val arrival = JSONObject(result)

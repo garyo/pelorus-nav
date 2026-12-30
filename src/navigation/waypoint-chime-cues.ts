@@ -17,6 +17,8 @@ export const ARRIVAL_NOTES: [number, number][] = [
   [1100, 0.28],
 ];
 export const CHIME_GAIN = 0.3;
+/** With the screen off the device may be in a pocket or across the cockpit. */
+export const BACKGROUND_CHIME_GAIN = 0.9;
 /** navigator.vibrate patterns: on, off, on… in ms. */
 export const VIBRATE_PASS = [150, 80, 250];
 export const VIBRATE_ARRIVAL = [150, 80, 150, 80, 400];

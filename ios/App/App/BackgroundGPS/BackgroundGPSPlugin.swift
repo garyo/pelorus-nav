@@ -241,7 +241,9 @@ public class BackgroundGPSPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManager
         lat: loc.coordinate.latitude,
         lon: loc.coordinate.longitude,
         sogKn: loc.speed >= 0 ? loc.speed * msToKnots : nil,
-        cogDeg: loc.course >= 0 ? loc.course : nil)
+        cogDeg: loc.course >= 0 ? loc.course : nil,
+        accuracyM: loc.horizontalAccuracy,
+        timeMs: Double(tsMs))
 
       // Passive cadence: gate inserts to the passive interval. The manager
       // stays at best accuracy (keeps the chip warm); we just thin what we

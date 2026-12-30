@@ -17,7 +17,7 @@ import {
 } from "../utils/coordinates";
 import type { NavigationData } from "./NavigationData";
 import type { NavigationDataManager } from "./NavigationDataManager";
-import { courseFrom, routeAdvance } from "./route-advance";
+import { courseFrom, createStopTimer, routeAdvance } from "./route-advance";
 import {
   CORRIDOR_FLOOR_NM,
   distanceToLegNM,
@@ -191,6 +191,7 @@ export class ActiveNavigationManager {
    * change in the meantime clears it.
    */
   private pendingJoinCheck = false;
+  private readonly stopTimer = createStopTimer();
 
   constructor(navManager: NavigationDataManager) {
     this.navManager = navManager;
@@ -198,6 +199,8 @@ export class ActiveNavigationManager {
   }
 
   private readonly onGPSUpdate = (data: NavigationData): void => {
+    const course = courseOf(data);
+    const stopped = this.stopTimer.add(course, data.timestamp);
     if (this.state.type === "idle") return;
 
     // A route started before any fix: choose the leg now, from this fix,
@@ -272,10 +275,10 @@ export class ActiveNavigationManager {
       waypointReached(
         data.latitude,
         data.longitude,
-        courseOf(data),
+        course,
         target,
         getSettings().arrivalRadiusNM,
-        true,
+        stopped,
       )
     ) {
       // Subscribers must see the goto state before it ends: the target's
@@ -303,7 +306,8 @@ export class ActiveNavigationManager {
         routeAdvance(
           data.latitude,
           data.longitude,
-          courseOf(data),
+          course,
+          stopped,
           route.waypoints,
           this.state.legIndex,
           getSettings().arrivalRadiusNM,

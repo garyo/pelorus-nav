@@ -651,7 +651,12 @@ describe("temporary goto targets", () => {
     nav.onArrival((e) => events.push(e));
     last = fix(0.05);
     nav.startGoto(target(true));
-    onGPS?.({ ...fix(0.0995), sog: 0 });
+    const still = (timestamp: number) =>
+      onGPS?.({ ...fix(0.0995), sog: 0, timestamp });
+    still(0);
+    still(3000);
+    expect(events).toHaveLength(0);
+    still(10_000);
     expect(events).toHaveLength(1);
     expect(nav.getState().type).toBe("idle");
   });

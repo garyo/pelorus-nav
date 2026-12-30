@@ -17,6 +17,7 @@ import type {
   ActiveNavigationManager,
   ActiveNavigationState,
 } from "./ActiveNavigation";
+import type { FilterMode } from "./GPSQualityDetector";
 import type { SandboxRoute } from "./route-sandbox";
 
 /**
@@ -35,6 +36,7 @@ export function sandboxRouteFor(
   state: ActiveNavigationState,
   chime: boolean,
   arrivalRadiusNM: number,
+  filterMode: FilterMode,
 ): SandboxRoute | null {
   if (!chime || state.type !== "route") return null;
   return {
@@ -45,6 +47,7 @@ export function sandboxRouteFor(
     })),
     legIndex: state.legIndex,
     arrivalRadiusNM,
+    filterMode,
   };
 }
 
@@ -86,9 +89,12 @@ export function startNativeRouteWatch(
   // it: sending it then would set the native side back.
   let claiming = false;
   const sync = () => {
-    if (claiming) return;
+    // Off screen the native side chimes, so it follows the route by itself:
+    // an advance made here first would move it past a waypoint unannounced.
+    if (claiming || (document.hidden && sent)) return;
     const state = activeNav.getState();
-    const { waypointArrivalAlert, arrivalRadiusNM, gpsSource } = getSettings();
+    const { waypointArrivalAlert, arrivalRadiusNM, gpsSource, gpsFilterMode } =
+      getSettings();
     const source = routeWatchSource(gpsSource);
     const navigating = state.type !== "idle";
     const key = [
@@ -97,12 +103,18 @@ export function startNativeRouteWatch(
       state.type === "route" ? state.legIndex : null,
       waypointArrivalAlert,
       arrivalRadiusNM,
+      gpsFilterMode,
       source,
     ];
     if (sent?.every((v, i) => v === key[i])) return;
     sent = key;
     const route = source
-      ? sandboxRouteFor(state, waypointArrivalAlert, arrivalRadiusNM)
+      ? sandboxRouteFor(
+          state,
+          waypointArrivalAlert,
+          arrivalRadiusNM,
+          gpsFilterMode,
+        )
       : null;
     BackgroundGPS.setRouteWatch({
       route,

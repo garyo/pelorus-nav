@@ -262,6 +262,9 @@ class BackgroundTrackService : Service() {
 
         private const val MS_TO_KNOTS = 1.943844
 
+        /** Long enough for the arrival chime and its vibration to finish. */
+        private const val ARRIVAL_CHIME_MS = 3_000L
+
         /**
          * The route as the sandbox follows it, leg current, as JSON: what the
          * app reads back when it claims the route. Kept here, with
@@ -779,6 +782,8 @@ class BackgroundTrackService : Service() {
                             location.longitude,
                             if (location.hasSpeed()) location.speed * MS_TO_KNOTS else null,
                             if (location.hasBearing()) location.bearing.toDouble() else null,
+                            if (location.hasAccuracy()) location.accuracy.toDouble() else null,
+                            location.time,
                         )
 
                         // Adaptive passive sampling: feed the steadiness tracker
@@ -939,8 +944,7 @@ class BackgroundTrackService : Service() {
         DiagLog.log(this, "svc", "onDestroy")
         routeSandbox?.close()
         routeSandbox = null
-        chimePlayer?.release()
-        chimePlayer = null
+        // chimePlayer is left to finish; it releases itself.
         cancelPendingPassive()
         cancelWatchdog()
         cancelAnchorWatchdog()
@@ -1584,7 +1588,14 @@ class BackgroundTrackService : Service() {
         if (!anchor && !route) return
         for (line in serialNmeaAssembler.feed(chunk)) {
             val fix = parseNmeaRmc(line) ?: continue
-            if (route) routeSandbox?.onFix(fix.lat, fix.lon, fix.sogKn, fix.cogDeg)
+            if (route) routeSandbox?.onFix(
+                fix.lat,
+                fix.lon,
+                fix.sogKn,
+                fix.cogDeg,
+                accuracyM = null,
+                timeMs = fix.timeMs ?: System.currentTimeMillis(),
+            )
             if (!anchor) continue
             val now = SystemClock.elapsedRealtime()
             if (now - lastSerialFixElapsedMs < ANCHOR_SERIAL_FIX_MIN_MS) continue
@@ -2150,8 +2161,12 @@ class BackgroundTrackService : Service() {
         val visible = appVisible
         DiagLog.log(applicationContext, "route", "passed '$reached' next='${next ?: ""}' appVisible=$visible")
         // Finished: what kept the device's location or the service running
-        // for the route may no longer be needed.
-        if (next == null) mainHandler.post { applyMode(); stopIfUnwanted() }
+        // for the route may no longer be needed. The service outlasts the
+        // chime: Android ignores vibration from a background process.
+        if (next == null) {
+            applyMode()
+            mainHandler.postDelayed({ stopIfUnwanted() }, ARRIVAL_CHIME_MS)
+        }
         if (visible) return
         mainHandler.post {
             chimePlayer?.release()

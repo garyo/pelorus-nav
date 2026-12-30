@@ -47,11 +47,16 @@ final class RouteSandbox {
     }
   }
 
-  func onFix(lat: Double, lon: Double, sogKn: Double?, cogDeg: Double?) {
+  /// Follow the route on one fix as the receiver gave it, taken at `timeMs`.
+  func onFix(
+    lat: Double, lon: Double, sogKn: Double?, cogDeg: Double?, accuracyM: Double, timeMs: Double
+  ) {
     queue.async {
       guard self.route != nil, let context = self.context ?? self.connect() else { return }
       let result = context.objectForKeyedSubscript("pelorusRoute")?
-        .invokeMethod("onFix", withArguments: [lat, lon, sogKn ?? NSNull(), cogDeg ?? NSNull()])
+        .invokeMethod(
+          "onFix",
+          withArguments: [lat, lon, sogKn ?? NSNull(), cogDeg ?? NSNull(), accuracyM, timeMs])
       if let error = context.exception {
         DiagLog.append(tag: "route", message: "sandbox eval failed: \(error)")
         context.exception = nil

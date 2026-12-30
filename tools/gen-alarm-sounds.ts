@@ -55,7 +55,7 @@ import {
 import type { CobAlarmOptions } from "../src/cob/CobAlarm";
 import {
   ARRIVAL_NOTES,
-  CHIME_GAIN,
+  BACKGROUND_CHIME_GAIN,
   PASS_NOTES,
 } from "../src/navigation/waypoint-chime-cues";
 
@@ -239,7 +239,7 @@ for (const [name, notes] of [
   ["waypoint_chime_pass", PASS_NOTES],
   ["waypoint_chime_arrival", ARRIVAL_NOTES],
 ] as const) {
-  const wav = encodeWav(renderNotes(notes, CHIME_GAIN));
+  const wav = encodeWav(renderNotes(notes, BACKGROUND_CHIME_GAIN));
   for (const dir of [OUT_DIR, "ios/App/App/NativeAssets"]) {
     const path = `${dir}/${name}.wav`;
     writeFileSync(path, wav);

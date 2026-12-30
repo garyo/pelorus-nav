@@ -27,6 +27,18 @@ class NmeaRmcTest {
     }
 
     @Test
+    fun `reads the time of fix, when the receiver sends one`() {
+        fun timeOf(time: String, date: String) = parseNmeaRmc(
+            withChecksum("GPRMC,$time,A,4807.038,N,01131.000,E,1.0,84.4,$date,,"),
+        )!!.timeMs
+        assertEquals(1798399159500L, timeOf("191919.50", "271226"))
+        assertEquals(1798399159000L, timeOf("191919", "271226"))
+        assertNull(timeOf("", "271226"))
+        assertNull(timeOf("191919", ""))
+        assertNull(timeOf("191919", "321326"))
+    }
+
+    @Test
     fun `speed and course are absent when the receiver leaves them empty`() {
         val fix = parseNmeaRmc(withChecksum("GPRMC,123519,A,4807.038,N,01131.000,E,,,230394,,"))
         assertNotNull(fix)

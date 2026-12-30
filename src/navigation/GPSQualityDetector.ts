@@ -13,6 +13,15 @@
  */
 import type { NavigationData } from "./NavigationData";
 
+/** How strongly to filter: by the measured quality, or fixed. */
+export type FilterMode = "auto" | "strong" | "normal";
+
+/** The quality score GPSFilter should use in `mode`, given the measured one. */
+export function filterQuality(mode: FilterMode, measured: number): number {
+  if (mode === "auto") return measured;
+  return mode === "strong" ? 1 : 0;
+}
+
 /** Number of recent fixes used in the rolling score. */
 const WINDOW = 10;
 

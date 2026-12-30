@@ -13,7 +13,11 @@ import {
 import { connectionLog } from "./ConnectionEventLog";
 import { gpsDiagLog } from "./GPSDiagnosticLog";
 import { GPSFilter } from "./GPSFilter";
-import { GPSQualityDetector } from "./GPSQualityDetector";
+import {
+  type FilterMode,
+  filterQuality,
+  GPSQualityDetector,
+} from "./GPSQualityDetector";
 import type {
   GpsBatteryInfo,
   NavigationData,
@@ -25,7 +29,6 @@ import { createSpeedAverager, type SpeedAverage } from "./speed-average";
 import { createVelocityDamper, type Velocity } from "./velocity-damping";
 
 export type RateMode = "adaptive" | "manual";
-export type FilterMode = "auto" | "strong" | "normal";
 
 export type QualityListener = (q: number) => void;
 
@@ -133,12 +136,7 @@ export class NavigationDataManager {
 
     // Update quality detector on raw fix, then derive effective q from mode.
     const sigs = this.qualityDetector.onFix(raw);
-    const q =
-      this.filterMode === "strong"
-        ? 1
-        : this.filterMode === "normal"
-          ? 0
-          : sigs.q;
+    const q = filterQuality(this.filterMode, sigs.q);
 
     const data = this.gpsFilter.filter(raw, q);
     this.noteReceiverVelocity();

@@ -243,8 +243,8 @@ the arrival radius (0.1 NM): once it is abeam or behind you, not as soon as
 you are inside the radius. You've passed a waypoint once you draw level with
 it, or, if you turn for the next leg early, once it is abeam or behind you
 and you're nearer the next leg than the one you're on. The last waypoint is
-reached only within the radius: at your closest approach, or when you stop
-there.
+reached only within the radius: at your closest approach, or once you
+have been stopped there for 7 seconds.
 
 In the Android and iPhone apps the beep also sounds with the app in the
 background or the screen off, when your position comes from the device's own

@@ -1,5 +1,8 @@
 package nav.pelorus.plugins.backgroundgps
 
+import java.time.DateTimeException
+import java.time.LocalDate
+
 /**
  * Minimal NMEA position extraction for the native anchor watch and route
  * follower (RouteSandbox).
@@ -19,13 +22,15 @@ package nav.pelorus.plugins.backgroundgps
 
 /**
  * A valid position from one RMC sentence, decimal degrees, +N/+E, with speed
- * over ground (knots) and true course over ground when the receiver sent them.
+ * over ground (knots), true course over ground and time of fix (ms epoch) when
+ * the receiver sent them.
  */
 data class NmeaFix(
     val lat: Double,
     val lon: Double,
     val sogKn: Double? = null,
     val cogDeg: Double? = null,
+    val timeMs: Long? = null,
 )
 
 /**
@@ -55,7 +60,24 @@ fun parseNmeaRmc(line: String): NmeaFix? {
     val lon = parseNmeaCoord(f[5], f[6], degreeDigits = 3) ?: return null
     val sogKn = f.getOrNull(7)?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
     val cogDeg = f.getOrNull(8)?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..360.0 }
-    return NmeaFix(lat, lon, sogKn, cogDeg)
+    return NmeaFix(lat, lon, sogKn, cogDeg, parseNmeaTime(f[1], f.getOrNull(9) ?: ""))
+}
+
+/** "123519.50","230394" (hhmmss, ddmmyy; UTC) → ms epoch. */
+private fun parseNmeaTime(time: String, date: String): Long? {
+    if (time.length < 6 || date.length != 6) return null
+    val hours = time.substring(0, 2).toIntOrNull() ?: return null
+    val minutes = time.substring(2, 4).toIntOrNull() ?: return null
+    val seconds = time.substring(4).toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+    val day = date.substring(0, 2).toIntOrNull() ?: return null
+    val month = date.substring(2, 4).toIntOrNull() ?: return null
+    val year = date.substring(4).toIntOrNull() ?: return null
+    val epochDay = try {
+        LocalDate.of(2000 + year, month, day).toEpochDay()
+    } catch (_: DateTimeException) {
+        return null
+    }
+    return ((epochDay * 24 + hours) * 60 + minutes) * 60_000 + Math.round(seconds * 1000)
 }
 
 /** "4216.8342","N" → 42.28057; "07105.2168","W" → −71.08695. */
