@@ -8,19 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Fixed
-- The displayed speed, course, VMG and steering correction are steadier with
-  GPS receivers whose speed jumps around from one reading to the next. While
-  it does, the last 10 to 15 seconds are averaged, so changes take longer to
-  show.
-- A route no longer ends early, short of its last waypoint, when the GPS
-  receiver briefly reports zero speed under way. Stopping there now counts as
-  arriving after 7 seconds.
-- On Android, the beep for a route's last waypoint sounds with the screen off;
-  before, it could be cut off as it started.
-- Waypoint beeps are louder with the screen off.
-- With the screen off, waypoint beeps no longer rely on a GPS receiver's
-  course when it disagrees with its positions, so they sound when they would
-  with the app on screen.
+- Displayed speed, course, VMG and steering are steadier with certain external
+  GPS receivers whose speed readings jump around. Other receivers are not
+  affected.
+- A route no longer ends early when the GPS briefly reports zero speed.
+  Stopping near the last waypoint counts as arriving after 7 seconds.
+- With the screen off, waypoint beeps are louder and more reliable with
+  erratic GPS receivers. On Android, the last waypoint's beep is no longer cut
+  off.
 
 ## [1.3.2] - 2026-12-24
 
